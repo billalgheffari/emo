@@ -9,6 +9,8 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="EMO">
 <title>EMO Companion</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{--c:#19e6ff}
 *{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -760,13 +762,8 @@ $("startBtn").onclick=async()=>{
   resumeEars();
 };
 
-/* web-app manifest so "Add to Home Screen" opens without browser bars */
-if (location.protocol.startsWith("http")){
-  const icon="data:image/svg+xml,"+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" fill="#000"/><rect x="96" y="176" width="130" height="160" rx="45" fill="#19e6ff"/><rect x="286" y="176" width="130" height="160" rx="45" fill="#19e6ff"/></svg>');
-  const link=document.createElement("link"); link.rel="manifest";
-  link.href="data:application/manifest+json,"+encodeURIComponent(JSON.stringify({name:"EMO Companion",short_name:"EMO",display:"fullscreen",orientation:"any",background_color:"#000000",theme_color:"#000000",start_url:location.href.split("#")[0],icons:[{src:icon,sizes:"512x512",type:"image/svg+xml",purpose:"any"}]}));
-  document.head.appendChild(link);
-}
+/* offline copy, so the installed app also opens without internet */
+if ("serviceWorker" in navigator && location.protocol==="https:") navigator.serviceWorker.register("sw.js").catch(()=>{});
 setColor(cfg.color); translate();
 requestAnimationFrame(frame);
 </script>
