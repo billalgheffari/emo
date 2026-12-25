@@ -71,6 +71,8 @@ button,input,select{font:inherit}
   <label data-t="color">Eye colour</label>
   <div class="row" id="swatches"><input type="color" id="sColor" style="width:44px;height:36px;background:none;border:0"></div>
 
+  <label data-t="pitch">Voice pitch</label>
+  <input type="range" id="sPitch" min="0.8" max="1.8" step="0.05">
   <label data-t="sens">Microphone sensitivity</label>
   <input type="range" id="sSens" min="1" max="10">
   <label data-t="vol">Sound volume</label>
@@ -110,7 +112,7 @@ const IS_ANDROID = /Android/i.test(navigator.userAgent);
 /* ───────── Config ───────── */
 const DEFAULT_MODELS = { gemini:"gemini-3.5-flash-lite", openai:"gpt-6.1-terra" };
 const cfg = { lang:(navigator.language||"").startsWith("ar")?"ar":"en", provider:"gemini", key:"", models:{...DEFAULT_MODELS},
-  color:"#19e6ff", sens:5, vol:7, sleep:70, wake:!IS_ANDROID, city:"" };
+  color:"#19e6ff", pitch:1.1, sens:5, vol:7, sleep:70, wake:!IS_ANDROID, city:"" };
 try { const s = JSON.parse(localStorage.getItem("emoCfg")||"{}"); Object.assign(cfg, s); cfg.models = {...DEFAULT_MODELS, ...(s.models||{})}; } catch(e){}
 const save = () => { try { localStorage.setItem("emoCfg", JSON.stringify(cfg)); } catch(e){} };
 
@@ -581,12 +583,12 @@ function speak(text,lang){
   const id=++utterId;
   caption(text,Math.max(5,text.length/11));
   if (!window.speechSynthesis){ resumeEars(); return; }
-  stopRec(); speechSynthesis.cancel();
+  stopRec(); if(IS_ANDROID) stopMic(); speechSynthesis.cancel();
   const u=new SpeechSynthesisUtterance(text.replace(/\p{Extended_Pictographic}/gu,""));
   u.lang=lang==="ar"?"ar-SA":"en-US";
   const voices=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(lang));
   const v=voices.find(v=>/samantha|zira|female|google us/i.test(v.name))||voices[0]; if(v) u.voice=v;
-  u.pitch=1.65; u.rate=lang==="ar"?1.0:1.08; u.volume=Math.max(.2,cfg.vol/10);
+  u.pitch=cfg.pitch; u.rate=1; u.volume=Math.max(.2,cfg.vol/10);
   let done=false, guard=0;
   const finish=()=>{ if(done||id!==utterId) return; done=true; clearTimeout(guard); S.speaking=false; S.deafUntil=now()+.8; if(baseIdle()!=="sleeping") S.lastActivity=now(); resumeEars(); };
   u.onend=finish; u.onerror=finish;
@@ -702,8 +704,8 @@ function goFull(toggle){
 
 /* ───────── Settings ───────── */
 const T={
- en:{settings:"Settings",lang:"Language",provider:"AI provider",key:"API key",model:"Model",keyHint:"Stored only in this browser and sent only to the provider you pick. Leave empty for offline mode. Use a key with a spending limit.",color:"Eye colour",sens:"Microphone sensitivity",vol:"Sound volume",sleep:"Fall asleep after (seconds of quiet)",wake:'Wake word "Hey Emo"',wakeHint:"On Android, turning this on pauses dancing and noise reactions, because only one thing can use the mic. You may also hear the system listening beep.",city:"Weather city (empty = use my location)",perms:"Sensor permissions",grant:"Grant sensors and mic",test:"Try an expression",full:"Toggle fullscreen",done:"Done"},
- ar:{settings:"الإعدادات",lang:"اللغة",provider:"مزود الذكاء الاصطناعي",key:"مفتاح API",model:"النموذج",keyHint:"يحفظ في هذا المتصفح فقط ويرسل إلى المزود الذي تختاره. اتركه فارغا لوضع عدم الاتصال. استعمل مفتاحا بحد إنفاق.",color:"لون العينين",sens:"حساسية الميكروفون",vol:"مستوى الصوت",sleep:"ينام بعد (ثواني من الهدوء)",wake:'كلمة التنبيه "يا إيمو"',wakeHint:"على أندرويد، تفعيلها يوقف الرقص والتفاعل مع الأصوات لأن الميكروفون لا يخدم إلا جهة واحدة. وقد تسمع صوت تنبيه النظام.",city:"مدينة الطقس (فارغ = موقعي)",perms:"أذونات المستشعرات",grant:"السماح بالمستشعرات والميكروفون",test:"جرب تعبيرا",full:"ملء الشاشة",done:"تم"}
+ en:{settings:"Settings",lang:"Language",provider:"AI provider",key:"API key",model:"Model",keyHint:"Stored only in this browser and sent only to the provider you pick. Leave empty for offline mode. Use a key with a spending limit.",color:"Eye colour",pitch:"Voice pitch",sens:"Microphone sensitivity",vol:"Sound volume",sleep:"Fall asleep after (seconds of quiet)",wake:'Wake word "Hey Emo"',wakeHint:"On Android, turning this on pauses dancing and noise reactions, because only one thing can use the mic. You may also hear the system listening beep.",city:"Weather city (empty = use my location)",perms:"Sensor permissions",grant:"Grant sensors and mic",test:"Try an expression",full:"Toggle fullscreen",done:"Done"},
+ ar:{settings:"الإعدادات",lang:"اللغة",provider:"مزود الذكاء الاصطناعي",key:"مفتاح API",model:"النموذج",keyHint:"يحفظ في هذا المتصفح فقط ويرسل إلى المزود الذي تختاره. اتركه فارغا لوضع عدم الاتصال. استعمل مفتاحا بحد إنفاق.",color:"لون العينين",pitch:"حدة الصوت (رقيق أو غليظ)",sens:"حساسية الميكروفون",vol:"مستوى الصوت",sleep:"ينام بعد (ثواني من الهدوء)",wake:'كلمة التنبيه "يا إيمو"',wakeHint:"على أندرويد، تفعيلها يوقف الرقص والتفاعل مع الأصوات لأن الميكروفون لا يخدم إلا جهة واحدة. وقد تسمع صوت تنبيه النظام.",city:"مدينة الطقس (فارغ = موقعي)",perms:"أذونات المستشعرات",grant:"السماح بالمستشعرات والميكروفون",test:"جرب تعبيرا",full:"ملء الشاشة",done:"تم"}
 };
 function translate(){
   document.querySelectorAll("[data-t]").forEach(el=>el.textContent=T[cfg.lang][el.dataset.t]);
@@ -713,7 +715,7 @@ function setColor(c){ cfg.color=c; document.documentElement.style.setProperty("-
 function openSettings(){
   stopRec(); hideWidget();
   $("sLang").value=cfg.lang; $("sProvider").value=cfg.provider; $("sKey").value=cfg.key; $("sModel").value=cfg.models[cfg.provider];
-  $("sSens").value=cfg.sens; $("sVol").value=cfg.vol; $("sSleep").value=cfg.sleep; $("sleepVal").textContent=cfg.sleep+" s";
+  $("sSens").value=cfg.sens; $("sPitch").value=cfg.pitch; $("sVol").value=cfg.vol; $("sSleep").value=cfg.sleep; $("sleepVal").textContent=cfg.sleep+" s";
   $("sWake").checked=cfg.wake; $("sWake").disabled=!SR; $("sCity").value=cfg.city;
   translate(); $("settings").style.display="block"; SFX.play("blip");
 }
@@ -724,6 +726,8 @@ $("sKey").oninput=e=>{ cfg.key=e.target.value.trim(); if(/^sk-/.test(cfg.key)) c
 $("sModel").onchange=e=>{ cfg.models[cfg.provider]=e.target.value.trim()||DEFAULT_MODELS[cfg.provider]; e.target.value=cfg.models[cfg.provider]; save(); };
 $("sColor").oninput=e=>setColor(e.target.value);
 ["#19e6ff","#39ff88","#ff4fa3","#b46cff","#ffb020","#ffffff"].forEach(c=>{ const b=document.createElement("button"); b.className="sw"; b.style.background=c; b.setAttribute("aria-label",c); b.onclick=()=>setColor(c); $("swatches").appendChild(b); });
+$("sPitch").oninput=e=>{ cfg.pitch=+e.target.value; save(); };
+$("sPitch").onchange=()=>speak(cfg.lang==="ar"?"مرحبا، أنا إيمو. هل صوتي واضح الآن؟":"Hi, I'm Emo. Is my voice clear now?",cfg.lang);
 $("sSens").oninput=e=>{ cfg.sens=+e.target.value; save(); };
 $("sVol").oninput=e=>{ cfg.vol=+e.target.value; save(); }; $("sVol").onchange=()=>SFX.play("happy");
 $("sSleep").oninput=e=>{ cfg.sleep=+e.target.value; $("sleepVal").textContent=cfg.sleep+" s"; save(); };
