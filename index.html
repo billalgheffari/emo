@@ -752,7 +752,9 @@ $("bPerm").onclick=async()=>{
 /* ───────── Boot ───────── */
 $("startBtn").onclick=async()=>{
   const motion=requestMotion();          /* first, while the tap still counts */
-  SFX.init(); goFull(false);
+  SFX.init();
+  /* installed app is already full screen; asking again only pops Chrome's notice */
+  if (!matchMedia("(display-mode: fullscreen), (display-mode: standalone)").matches) goFull(false);
   if (window.speechSynthesis){ const u=new SpeechSynthesisUtterance(" "); u.volume=0; speechSynthesis.speak(u); speechSynthesis.getVoices(); }
   $("start").style.display="none";
   S.started=true; activity(); setEmotion("happy",2.5,true); SFX.play("boot");
