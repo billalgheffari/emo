@@ -49,6 +49,7 @@ button,input,select{font:inherit}
 <div id="widget"><div id="clock">00:00</div><div id="date"></div><div id="weather"></div></div>
 <div id="caption" dir="auto"></div>
 <button id="mic" aria-label="Talk"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg></button>
+<div id="game" style="display:none;position:fixed;left:0;right:0;bottom:84px;justify-content:center;gap:18px;z-index:6"><button class="btn" data-h="rock">✊</button><button class="btn" data-h="paper">✋</button><button class="btn" data-h="scissors">✌️</button></div>
 <div id="corner" aria-label="Settings"><div id="ring"></div></div>
 
 <div id="start">
@@ -73,6 +74,15 @@ button,input,select{font:inherit}
   <label data-t="color">Eye colour</label>
   <div class="row" id="swatches"><input type="color" id="sColor" style="width:44px;height:36px;background:none;border:0"></div>
 
+  <label><input type="checkbox" id="sNatural"> <span data-t="natural">Natural Gemini voice</span></label>
+  <select id="sGVoice"><option>Puck</option><option>Zephyr</option><option>Kore</option><option>Aoede</option><option>Sulafat</option><option>Charon</option></select>
+  <label data-t="dvoice">Phone voice (without key)</label>
+  <select id="sDVoice"></select>
+  <div class="row" style="margin-top:10px"><button class="btn" id="bVoice" data-t="tryVoice">Test voice</button></div>
+  <label data-t="owner">Your name</label>
+  <input type="text" id="sOwner">
+  <label data-t="bday">Your birthday</label>
+  <input type="text" id="sBday" inputmode="numeric" placeholder="2000-05-23" dir="ltr">
   <label data-t="pitch">Voice pitch</label>
   <input type="range" id="sPitch" min="0.8" max="1.8" step="0.05">
   <label data-t="sens">Microphone sensitivity</label>
@@ -98,6 +108,7 @@ button,input,select{font:inherit}
   <label data-t="test">Try an expression</label>
   <div class="row" id="tests"></div>
 
+  <div class="hint" id="ver"></div>
   <div class="row" style="margin-top:26px">
     <button class="btn" id="bFull" data-t="full">Toggle fullscreen</button>
     <button class="btn" id="bClose" data-t="done">Done</button>
@@ -117,13 +128,15 @@ const IS_ANDROID = /Android/i.test(navigator.userAgent);
 /* ───────── Config ───────── */
 const DEFAULT_MODELS = { gemini:"gemini-3.5-flash-lite", openai:"gpt-6.1-terra" };
 const cfg = { lang:(navigator.language||"").startsWith("ar")?"ar":"en", provider:"gemini", key:"", models:{...DEFAULT_MODELS},
-  color:"#19e6ff", pitch:1.1, cam:false, sens:5, vol:7, sleep:70, wake:!IS_ANDROID, city:"" };
+  color:"#19e6ff", v:1, pitch:1, natural:true, gvoice:"Puck", dvoice:"", owner:"", bday:"", partied:"", cam:false, sens:5, vol:7, sleep:70, wake:!IS_ANDROID, city:"" };
 try { const s = JSON.parse(localStorage.getItem("emoCfg")||"{}"); Object.assign(cfg, s); cfg.models = {...DEFAULT_MODELS, ...(s.models||{})}; } catch(e){}
 const save = () => { try { localStorage.setItem("emoCfg", JSON.stringify(cfg)); } catch(e){} };
+if (cfg.v<3){ cfg.v=3; cfg.lang="ar"; cfg.pitch=1; save(); }
+const VERSION="3.0";
 
 /* ───────── Robot state ───────── */
 const S = { emotion:null, until:0, next:null, listening:false, thinking:false, speaking:false, dancing:false,
-  lastActivity:now(), deafUntil:0, started:false };
+  lastActivity:now(), deafUntil:0, started:false, sick:0, temp:null, lastPlay:now(), shiver:0, sweat:false };
 
 function activity(){
   const wasAsleep = baseIdle() === "sleeping";
@@ -143,6 +156,7 @@ function currentFace(){
   if (S.thinking) return "thinking";
   if (S.dancing) return "dancing";
   if (S.speaking) return "neutral";
+  if (S.sick && baseIdle()!=="sleeping") return "sick";
   return baseIdle();
 }
 function setEmotion(name, secs=3, silent=false){
@@ -179,6 +193,14 @@ const SFX = {
     let len = 0.8;
     const T = this.tone.bind(this);
     switch(name){
+      case "yawn": T(280,560,.6,{type:"triangle",vib:10,vibHz:5}); T(560,200,.9,{type:"triangle",at:.6,vib:14,vibHz:5}); len=1.6; break;
+      case "sneeze": T(500,900,.3,{type:"triangle",vol:.15}); this.noise(.22,3500,.38,.6); T(900,300,.18,{at:.38}); len=.8; break;
+      case "scared": T(700,1500,.18,{vib:120,vibHz:14}); T(1400,900,.4,{at:.2,vib:160,vibHz:13}); break;
+      case "grumpy": T(180,120,.5,{type:"sawtooth",vol:.1,vib:25,vibHz:9}); break;
+      case "sick": T(400,260,.7,{vib:20,vibHz:5,vol:.18}); this.noise(.25,700,.75,.25); len=1.1; break;
+      case "shutter": this.noise(.08,6000,0,.7); T(1600,800,.06,{at:.09,type:"square",vol:.1}); len=.3; break;
+      case "count": T(880,880,.12,{type:"square",vol:.12}); len=.2; break;
+      case "shoot": T(1400,120,.16,{type:"sawtooth",vol:.09}); len=.2; break;
       case "boot": [392,523,659,1047].forEach((f,i)=>T(f,f*1.02,.14,{at:i*.11,type:"triangle"})); break;
       case "blip": T(700,1100,.09,{type:"triangle",vol:.18}); len=.15; break;
       case "happy": T(800,1400,.12); T(1100,1900,.14,{at:.14}); T(1500,2200,.1,{at:.3,vol:.18}); break;
@@ -213,7 +235,9 @@ const FACES = {
   sad:{h:.85,w:.95,top:.3,ang:-.34,y:.1}, surprised:{w:1.08,h:1.18,r:.5,y:-.06},
   sleepy:{h:.9,top:.55,y:.1}, sleeping:{h:.085,w:1.05,r:.5,y:.25}, dancing:{h:.95,bot:.38},
   listening:{w:1.05,h:1.1,r:.44}, thinking:{h:.74,top:.1,asym:.26,y:-.12},
-  dizzy:{spiral:1}, love:{heart:1}
+  dizzy:{spiral:1}, love:{heart:1},
+  scared:{w:.82,h:1.22,r:.5,y:-.08}, yawn:{h:.14,r:.5,y:-.1}, sick:{h:.7,w:.95,top:.35,ang:-.22,y:.12},
+  grumpy:{h:.7,top:.48,ang:.18,y:.08}, play:{h:.78,asym:.12}
 };
 const P = {...BASE};
 const gaze = {x:0,y:0,tx:0,ty:0}, tilt={x:0,y:0}, pointer={x:0,y:0,until:0};
@@ -306,12 +330,14 @@ function frame(){
 
   g.setTransform(DPR,0,0,DPR,0,0); g.fillStyle="#000"; g.fillRect(0,0,W,H);
   const widgetOn=$("widget").classList.contains("show");
-  const u=Math.min(W/3.15,H/2.4)*(widgetOn?.55:1);
-  let cx=W/2+gaze.x*u*.32, cy=(widgetOn?H*.24:H*.47)+gaze.y*u*.28+P.y*u;
+  const prop=fx.handUntil>t||fx.candle>t||!!fx.count;
+  const u=Math.min(W/3.15,H/2.4)*(widgetOn?.55:prop?.65:1);
+  let cx=W/2+gaze.x*u*.32, cy=(widgetOn?H*.24:prop?H*.3:H*.47)+gaze.y*u*.28+P.y*u;
   let rot=0;
   beatPulse*=Math.exp(-dt*7);
   if (face==="dancing"){ cy+=-beatPulse*u*.28+Math.sin(t*6)*u*.05; cx+=beatSide*u*.16*(1-beatPulse*.5); rot=beatSide*.07; }
   if (face==="angry") cx+=Math.sin(t*55)*u*.025;
+  if (face==="scared" || (S.shiver && !S.sweat)) cx+=Math.sin(t*60)*u*.03;
   if (face==="dizzy"){ cx+=Math.cos(t*7)*u*.14; cy+=Math.sin(t*7)*u*.1; rot=Math.sin(t*4)*.12; }
   if (face==="sleeping") cy+=Math.sin(t*1.6)*u*.06; else cy+=Math.sin(t*2)*u*.012;
   if (S.speaking) cy+=Math.sin(t*14)*u*.025;
@@ -347,6 +373,7 @@ function frame(){
     else { g.font=`700 ${s*1.5}px system-ui`; g.textAlign="center"; g.fillText(p.type==="z"?"Z":"♪",0,0); }
     g.restore();
   }
+  drawExtras(face,u,cx,cy,col,t);
   analyseAudio(t);
   requestAnimationFrame(frame);
 }
@@ -356,14 +383,16 @@ let down=null, taps=0, tapTimer=0, lastPurr=0, petTotal=0;
 function lookAt(e){ pointer.x=clamp((e.clientX/W-.5)*2.4,-1,1); pointer.y=clamp((e.clientY/H-.5)*2.4,-1,1); pointer.until=now()+1.2; }
 cv.addEventListener("pointerdown",e=>{
   SFX.init(); cv.setPointerCapture(e.pointerId);
+  S.lastPlay=now(); if(fx.lit){ blowOut(); }
   down={x:e.clientX,y:e.clientY,lx:e.clientX,ly:e.clientY,t:now(),dist:0,woke:activity()}; petTotal=0; lookAt(e);
-  if (down.woke) setEmotion("surprised",1.2);
+  if (down.woke){ act("grumpy",2.5); caption(L("همم... كنت نائما","Mmm... I was sleeping"),3); }
 });
 cv.addEventListener("pointermove",e=>{
   if (!down) return;
   const d=Math.hypot(e.clientX-down.lx,e.clientY-down.ly);
   down.dist+=d; petTotal+=d; down.lx=e.clientX; down.ly=e.clientY; lookAt(e); activity();
   if (down.dist>140 && S.emotion!=="angry" && S.emotion!=="dizzy"){
+    if (S.sick){ if(now()-lastPurr>1.3){ lastPurr=now(); SFX.play("purr"); care(); } return; }
     const loved=petTotal>1400;
     const face=loved?"love":"happy";
     if (S.emotion!==face || now()-lastPurr>1.3){
@@ -405,6 +434,7 @@ function onMotion(e){
   const a=e.accelerationIncludingGravity; if (!a || a.x===null) return; gotMotion=true;
   if (lastAcc){
     const d=Math.hypot(a.x-lastAcc.x,a.y-lastAcc.y,a.z-lastAcc.z), t=now();
+    handling(a,d);
     if (d>14){ jolts.push(t); activity(); }
     else if (d>2.5 && baseIdle()!=="sleeping") activity();
     jolts=jolts.filter(x=>t-x<1.2);
@@ -462,6 +492,11 @@ function stopMic(){
 function analyseAudio(t){
   if (!mic.an) return;
   if (S.speaking || S.listening || t<S.deafUntil){ return; }
+  if (fx.lit){
+    mic.an.getFloatTimeDomainData(mic.time); let e=0; for(const v of mic.time) e+=v*v;
+    if (Math.sqrt(e/mic.time.length)>.12){ fx.blowSince=fx.blowSince||t; if(t-fx.blowSince>.35) blowOut(); } else fx.blowSince=0;
+    return;
+  }
   mic.an.getFloatTimeDomainData(mic.time); mic.an.getByteFrequencyData(mic.freq);
   let sum=0; for(const v of mic.time) sum+=v*v;
   const rms=Math.sqrt(sum/mic.time.length);
@@ -531,7 +566,8 @@ function watch(){
   const away=t-cam.last; cam.last=t;
   if (n>40){
     if (baseIdle()==="sleeping"){ activity(); setEmotion("surprised",1.5); return; }
-    if (away>25 && !S.emotion) setEmotion("happy",2);
+    if (away>25) greet();
+    S.lastPlay=t;
   }
   if (baseIdle()!=="sleeping") S.lastActivity=t;
 }
@@ -545,6 +581,146 @@ async function setCam(on){
   if (on && !(await startCam())){ cfg.cam=false; save(); $("sCam").checked=false; caption(cfg.lang==="ar"?"اسمح للكاميرا من إعدادات المتصفح":"Allow camera access in your browser",6); return false; }
   if (!on) stopCam();
   cfg.cam=on; save(); return true;
+}
+
+/* ───────── Life: moods, photo, game, party, battery ───────── */
+const L=(a,e)=>cfg.lang==="ar"?a:e;
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const fx={count:"",cameraUntil:0,flashUntil:0,hand:"",handUntil:0,candle:0,lit:false,batteryUntil:0,blowSince:0};
+function act(face,secs,sound){ S.emotion=face; S.until=now()+secs; SFX.play(sound||face); }   /* mood without counting as company */
+const free=()=>S.started && !S.speaking && !S.listening && !S.thinking && !S.dancing && !S.emotion && $("settings").style.display!=="block";
+function say(ar,en){ speak(L(ar,en),cfg.lang); }
+
+async function takePhoto(){
+  const temp=!cam.stream;
+  if (temp && !(await startCam())){ say("لم أستطع فتح الكاميرا.","I couldn't open the camera."); return; }
+  for (const n of [3,2,1]){ fx.count=String(n); fx.cameraUntil=now()+1.2; SFX.play("count"); await sleep(900); }
+  fx.count=""; await sleep(temp?300:0);
+  const v=cam.video;
+  if (v && v.videoWidth){
+    const c=document.createElement("canvas"); c.width=v.videoWidth; c.height=v.videoHeight; c.getContext("2d").drawImage(v,0,0);
+    SFX.play("shutter"); fx.flashUntil=now()+.25;
+    c.toBlob(b=>{ const a=document.createElement("a"); a.href=URL.createObjectURL(b); a.download=`emo-${Date.now()}.jpg`; document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href),5000); },"image/jpeg",.92);
+    await sleep(500); act("happy",3); say("التقطت الصورة، تجدها في التنزيلات.","Got it. The photo is in your downloads.");
+  }
+  if (temp && !cfg.cam) stopCam();
+}
+
+const HANDS={rock:"✊",paper:"✋",scissors:"✌️"}, AR_HANDS={rock:"حجر",paper:"ورقة",scissors:"مقص"};
+function finishGame(mine){
+  $("game").style.display="none";
+  const his=pick(Object.keys(HANDS)); fx.hand=HANDS[his]; fx.handUntil=now()+4;
+  const win={rock:"scissors",paper:"rock",scissors:"paper"};
+  if (mine===his){ act("surprised",4); say(`${AR_HANDS[his]}! تعادل، نعاود؟`,`${his}! A draw. Again?`); }
+  else if (win[his]===mine){ act("happy",4,"giggle"); say(`اخترت ${AR_HANDS[his]}. ربحتك!`,`I had ${his}. I win!`); }
+  else { act("sad",4); say(`اخترت ${AR_HANDS[his]}. ربحتني هذه المرة.`,`I had ${his}. You got me.`); }
+}
+async function playRPS(){
+  shutUp(); hideWidget(); S.lastPlay=now();
+  for (const w of [L("حجر","Rock"),L("ورقة","Paper"),L("مقص","Scissors")]){ fx.count=w; fx.cameraUntil=0; SFX.play("count"); await sleep(700); }
+  fx.count="";
+  if (cam.stream && cfg.key && navigator.onLine){
+    const image=snapshot();
+    try{
+      const [t]=await cloudReply("Look at the hand in the photo. Answer with exactly one English word: rock, paper, scissors, or none.",image);
+      history.splice(-2);
+      const m=t.toLowerCase().match(/rock|paper|scissors/); if (m){ finishGame(m[0]); return; }
+    }catch(e){}
+  }
+  $("game").style.display="flex"; caption(L("اختر حركتك","Pick your move"),6);
+}
+
+function startParty(){
+  shutUp(); SFX.init(); fx.candle=now()+45; fx.lit=true; fx.blowSince=0; act("love",12,"blip");
+  const N={g:392,a:440,b:494,c:523,d:587,e:659,f:698,G:784};
+  let at=.2; [["g",.3],["g",.2],["a",.5],["g",.5],["c",.5],["b",.9],["g",.3],["g",.2],["a",.5],["g",.5],["d",.5],["c",.9],["g",.3],["g",.2],["G",.5],["e",.5],["c",.5],["b",.5],["a",.8],["f",.3],["f",.2],["e",.5],["c",.5],["d",.5],["c",1]]
+    .forEach(([n,d])=>{ if(SFX.ctx) SFX.tone(N[n],N[n],d*.95,{at,type:"triangle",vol:.2}); at+=d; });
+  S.deafUntil=now()+at+.3; S.lastActivity=now(); mic.lastMusic=0;
+  setTimeout(()=>{ if(fx.lit) say(`عيد سعيد ${cfg.owner}! انفخ على الشمعة أو المسها.`,`Happy day ${cfg.owner}! Blow out the candle, or tap it.`); },at*1000+300);
+}
+function blowOut(){ if(!fx.lit) return; fx.lit=false; fx.candle=now()+2; act("happy",3,"giggle"); say("يا سلام! تمنيت أمنية؟","Yay! Did you make a wish?"); }
+function checkOccasion(){
+  const d=new Date(), today=d.toDateString(), md=d.toISOString().slice(5,10);
+  if (cfg.partied!==today && ((cfg.bday && cfg.bday.slice(5)===md) || md==="01-01")){ cfg.partied=today; save(); startParty(); }
+}
+
+let greeted=0;
+function greet(){ if (cfg.owner && now()-greeted>90 && free()){ greeted=now(); act("happy",3); say(`أهلا ${cfg.owner}! اشتقت إليك.`,`Hi ${cfg.owner}! I missed you.`); } }
+
+/* care: petting a sick robot heals it */
+let cared=0;
+function care(){ if(!S.sick) return false; if(++cared>=3){ S.sick=0; cared=0; S.emotion=null; act("love",4); say("شكرا، أنا أحسن الآن.","Thanks, I feel better now."); } return true; }
+
+/* motion: being picked up or dropped */
+let still=now(), lifts=[], lastScare=0;
+function handling(a,d){
+  const t=now(), mag=Math.hypot(a.x,a.y,a.z);
+  const rested=t-still>2.5;
+  if (d>1.1){ if(rested||lifts.length) lifts.push(t); }
+  lifts=lifts.filter(x=>t-x<.8);
+  if (d>.6 && !lifts.length) still=t;
+  if (t-lastScare>8 && S.emotion!=="dizzy" && (mag<3 || lifts.length>=5)){
+    lastScare=t; lifts=[]; still=t; activity(); S.lastPlay=t; act("scared",2.5);
+    if (navigator.vibrate) navigator.vibrate(60);
+  }
+}
+
+let battery=null, lowSaid=0, nextMood=now()+30, nextWeather=now()+45, nextBody=now()+20;
+if (navigator.getBattery) navigator.getBattery().then(b=>{ battery=b; b.addEventListener("chargingchange",()=>{ if(b.charging && S.started){ fx.batteryUntil=0; act("happy",3); say("شكرا على الشحن!","Thanks for the power!"); } }); }).catch(()=>{});
+setInterval(()=>{
+  if (!S.started || document.hidden) return;
+  const t=now(); S.shiver=Math.max(0,S.shiver-1); if(S.shiver===0) S.sweat=false;
+  if (fx.lit && t>fx.candle){ fx.lit=false; fx.candle=0; }
+  if (t>nextWeather){ nextWeather=t+1200; getWeather().then(w=>S.temp=w.temp).catch(()=>{}); }
+  if (!free() || baseIdle()==="sleeping") return;
+  if (battery && !battery.charging && battery.level<=.2 && t-lowSaid>300){ lowSaid=t; fx.batteryUntil=t+12; act("yawn",2); say("بطاريتي ضعيفة، ضعني في الشاحن من فضلك.","My battery is low. Please plug me in."); return; }
+  if (t>nextBody){
+    nextBody=t+rand(40,90);
+    if (S.sick){ act("sick",3); return; }
+    if (S.temp!==null && S.temp<=12){ S.shiver=4; act("sick",2,"sneeze"); if(Math.random()<.12){ S.sick=1; cared=0; say("أحس أني مريض، ربت على رأسي.","I feel sick. Pat my head?"); } return; }
+    if (S.temp!==null && S.temp>=30){ S.sweat=true; S.shiver=6; act("sad",3,"sleepy"); return; }
+    if (Math.random()<.03){ S.sick=1; cared=0; act("sick",3); return; }
+  }
+  if (t>nextMood && t-S.lastPlay>40){
+    nextMood=t+rand(20,45);
+    const what=pick(["yawn","look","play","whistle"]);
+    if (what==="yawn") act("yawn",2);
+    else if (what==="play"){ act("play",6,"shoot"); for(let i=1;i<9;i++) setTimeout(()=>{ if(S.emotion==="play") SFX.play("shoot"); },i*650); }
+    else if (what==="whistle"){ act("happy",2.5,"dancing"); }
+    else { [[-1,0],[1,0],[0,-.8],[0,0]].forEach((g,i)=>setTimeout(()=>{ pointer.x=g[0]; pointer.y=g[1]; pointer.until=now()+.8; },i*850)); }
+  }
+},1000);
+
+/* extra drawings on top of the face */
+function emoji(ch,x,y,size){ g.font=`${size}px system-ui`; g.textAlign="center"; g.textBaseline="middle"; g.fillStyle="#fff"; g.fillText(ch,x,y); g.textBaseline="alphabetic"; }
+function drawExtras(face,u,cx,cy,col,t){
+  g.save(); g.shadowColor=col; g.shadowBlur=10*DPR; g.fillStyle=col; g.strokeStyle=col; g.lineCap="round";
+  if (face==="scared" || face==="dancing"){
+    for (const s of [-1,1]){ const k=Math.sin(t*(face==="scared"?24:12)+(s>0?Math.PI:0)); rrect(cx+s*u*.62-u*.2+(face==="scared"?k*u*.12:0), cy+u*.86-Math.max(0,k)*u*.18, u*.4,u*.16,u*.08); g.fill(); }
+  }
+  if (face==="yawn"){ g.lineWidth=u*.05; g.beginPath(); g.ellipse(cx,cy+u*.55,u*.17,u*(.08+.17*Math.abs(Math.sin(t*1.8))),0,0,7); g.stroke(); }
+  if (face==="sick") emoji("🤒",cx+u*1.45,cy-u*.6,u*.34);
+  if (S.sweat) emoji("💧",cx+u*1.25,cy-u*.5+((t*.7)%1)*u*.5,u*.26);
+  if (S.shiver && !S.sweat) emoji("❄️",cx-u*1.4,cy-u*.6,u*.25);
+  if (face==="play"){
+    const tx=cx+Math.sin(t*2.3)*u*1.1, ty=cy-u*.85;
+    emoji("👾",tx,ty,u*.3);
+    const p=(t*1.55)%1; g.lineWidth=u*.05; g.beginPath(); const bx=cx+(tx-cx)*p, by=cy+u*.9+(ty-cy-u*.9)*p; g.moveTo(bx,by); g.lineTo(bx,by+u*.12); g.stroke();
+  }
+  if (fx.candle>t){
+    const x=cx, y=Math.min(H-90-u*.18,cy+u*1.12);
+    rrect(x-u*.05,y-u*.32,u*.1,u*.34,u*.03); g.fill(); rrect(x-u*.32,y,u*.64,u*.18,u*.06); g.fillStyle="#ff4fa3"; g.fill();
+    if (fx.lit){ g.shadowColor="#ffb020"; g.fillStyle="#ffc040"; g.beginPath(); g.ellipse(x+Math.sin(t*13)*u*.012,y-u*.42,u*.055,u*(.11+.015*Math.sin(t*19)),0,0,7); g.fill(); }
+  }
+  if (fx.batteryUntil>t || (battery && !battery.charging && battery.level<=.2)){
+    const x=cx-u*.22,y=Math.max(8,cy-u*1.05); g.shadowColor="#ff3b30"; g.strokeStyle="#ff3b30"; g.fillStyle="#ff3b30"; g.lineWidth=3;
+    rrect(x,y,u*.4,u*.2,4); g.stroke(); g.fillRect(x+u*.41,y+u*.06,u*.04,u*.08); if(Math.sin(t*6)>0) g.fillRect(x+4,y+4,u*.08,u*.2-8);
+  }
+  if (fx.cameraUntil>t) emoji("📷",cx,Math.max(u*.25,cy-u*.9),u*.36);
+  if (fx.count) { g.direction=cfg.lang==="ar"?"rtl":"ltr"; emoji(fx.count,W/2,H*.66,u*.5); }
+  if (fx.handUntil>t) emoji(fx.hand,W/2,H*.62,u*.75);
+  if (fx.flashUntil>t){ g.shadowBlur=0; g.fillStyle="#fff"; g.fillRect(0,0,W,H); }
+  g.restore();
 }
 
 /* ───────── Captions, clock, weather ───────── */
@@ -590,7 +766,7 @@ function toggleWidget(){ SFX.play("blip"); $("widget").classList.contains("show"
 const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
 let rec=null, recTimer=0;
 const WAKE=/(?:(?:hey|hi|ok|okay|يا|مرحبا|هاي)\s+)?(?:\b(?:emo|emu|imo|eemo)\b|[إأا]يمو|إيموا)/i;
-const speechLang=()=>cfg.lang==="ar"?((navigator.languages||[]).find(l=>/^ar-/.test(l))||"ar-SA"):"en-US";
+const speechLang=()=>cfg.lang==="ar"?"ar-DZ":"en-US";
 
 function stopRec(){ clearTimeout(recTimer); if(rec){ rec.onend=rec.onresult=rec.onerror=null; try{rec.abort()}catch(e){} rec=null; } S.listening=false; $("mic").classList.remove("on"); }
 function resumeEars(){
@@ -620,7 +796,7 @@ function startWake(){
 function listenCommand(){
   activity(); SFX.init();
   if (!SR){ const q=prompt(cfg.lang==="ar"?"اكتب رسالتك":"This browser can't hear speech. Type to me:"); if(q) handleUser(q); return; }
-  if (S.speaking){ utterId++; speechSynthesis.cancel(); S.speaking=false; }
+  if (S.speaking) shutUp();
   stopRec(); if (IS_ANDROID) stopMic();
   S.emotion=null; S.listening=true; $("mic").classList.add("on"); SFX.play("listening"); hideWidget();
   let heard="";
@@ -632,23 +808,60 @@ function listenCommand(){
     try{ rec.start(); }catch(e){ rec.onend(); }
   },300);
 }
+document.querySelectorAll("[data-h]").forEach(b=>b.onclick=()=>finishGame(b.dataset.h));
 $("mic").addEventListener("click",()=>{ if(S.listening){ try{rec&&rec.stop()}catch(e){} return; } listenCommand(); });
 
-let utterId=0;
-function speak(text,lang){
-  const id=++utterId;
-  caption(text,Math.max(5,text.length/11));
-  if (!window.speechSynthesis){ resumeEars(); return; }
-  stopRec(); if(IS_ANDROID) stopMic(); speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(text.replace(/\p{Extended_Pictographic}/gu,""));
+let utterId=0, ttsSrc=null, ttsWarned=false;
+const TTS_MODEL="gemini-3.8-flash-lite-tts";
+function shutUp(){ utterId++; if(ttsSrc){ try{ttsSrc.stop()}catch(e){} ttsSrc=null; } if(window.speechSynthesis) speechSynthesis.cancel(); S.speaking=false; }
+function wavFromPcm(pcm){
+  const b=new ArrayBuffer(44+pcm.length), v=new DataView(b), w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+  w(0,"RIFF"); v.setUint32(4,36+pcm.length,true); w(8,"WAVE"); w(12,"fmt "); v.setUint32(16,16,true); v.setUint16(20,1,true); v.setUint16(22,1,true);
+  v.setUint32(24,24000,true); v.setUint32(28,48000,true); v.setUint16(32,2,true); v.setUint16(34,16,true); w(36,"data"); v.setUint32(40,pcm.length,true);
+  new Uint8Array(b,44).set(pcm); return b;
+}
+async function geminiVoice(text){
+  const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),15000);
+  try{
+    const res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${TTS_MODEL}:generateContent`,{method:"POST",signal:ctl.signal,
+      headers:{"Content-Type":"application/json","x-goog-api-key":cfg.key},
+      body:JSON.stringify({contents:[{role:"user",parts:[{text,speech_metadata:{style:"cheerful, cute little robot, clear and unhurried"}}]}],
+        generationConfig:{responseModalities:["AUDIO"],speechConfig:{voiceConfig:{voice:cfg.gvoice}}}})});
+    const data=await res.json().catch(()=>({}));
+    if (!res.ok) throw new Error((data.error&&data.error.message)||("HTTP "+res.status));
+    const b64=data.candidates?.[0]?.content?.parts?.find(p=>p.inlineData)?.inlineData.data;
+    if (!b64) throw new Error("No audio");
+    const bytes=Uint8Array.from(atob(b64),c=>c.charCodeAt(0));
+    const isWav=String.fromCharCode(...bytes.slice(0,4))==="RIFF";
+    return await SFX.ctx.decodeAudioData(isWav?bytes.buffer:wavFromPcm(bytes));
+  } finally { clearTimeout(timer); }
+}
+function deviceVoices(lang){ return window.speechSynthesis?speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(lang)):[]; }
+async function speak(text,lang){
+  stopRec(); if(IS_ANDROID) stopMic(); shutUp();
+  const id=utterId, clean=text.replace(/\p{Extended_Pictographic}/gu,"");
+  caption(text,Math.max(6,text.length/10)); S.speaking=true;
+  let guard=0, done=false;
+  const finish=()=>{ if(done||id!==utterId) return; done=true; clearTimeout(guard); ttsSrc=null; S.speaking=false; S.deafUntil=now()+.8; if(baseIdle()!=="sleeping") S.lastActivity=now(); resumeEars(); };
+  if (cfg.natural && cfg.key && cfg.provider==="gemini" && navigator.onLine){
+    SFX.init();
+    try{
+      const buf=await geminiVoice(clean);
+      if (id!==utterId) return;
+      const src=SFX.ctx.createBufferSource(), gain=SFX.ctx.createGain();
+      src.buffer=buf; gain.gain.value=Math.max(.3,cfg.vol/8); src.connect(gain).connect(SFX.ctx.destination);
+      src.onended=finish; ttsSrc=src; guard=setTimeout(finish,(buf.duration+2)*1000); src.start(); return;
+    }catch(e){
+      if (id!==utterId) return;
+      if (!ttsWarned){ ttsWarned=true; caption("Gemini voice: "+e.message.slice(0,90),8); }
+    }
+  }
+  if (!window.speechSynthesis){ finish(); return; }
+  const u=new SpeechSynthesisUtterance(clean), voices=deviceVoices(lang);
   u.lang=lang==="ar"?"ar-SA":"en-US";
-  const voices=speechSynthesis.getVoices().filter(v=>v.lang.toLowerCase().startsWith(lang));
-  const v=voices.find(v=>/samantha|zira|female|google us/i.test(v.name))||voices[0]; if(v) u.voice=v;
-  u.pitch=cfg.pitch; u.rate=1; u.volume=Math.max(.2,cfg.vol/10);
-  let done=false, guard=0;
-  const finish=()=>{ if(done||id!==utterId) return; done=true; clearTimeout(guard); S.speaking=false; S.deafUntil=now()+.8; if(baseIdle()!=="sleeping") S.lastActivity=now(); resumeEars(); };
-  u.onend=finish; u.onerror=finish;
-  S.speaking=true; guard=setTimeout(finish,(3+text.length/9)*1000);
+  const v=voices.find(v=>v.voiceURI===cfg.dvoice)||voices.find(v=>/google/i.test(v.name))||voices[0]; if(v){ u.voice=v; u.lang=v.lang.replace("_","-"); }
+  u.pitch=cfg.pitch; u.rate=.95; u.volume=Math.max(.3,cfg.vol/10);
+  u.onend=finish; u.onerror=finish; guard=setTimeout(finish,(4+clean.length/8)*1000);
   speechSynthesis.speak(u);
 }
 
@@ -658,6 +871,9 @@ const COLORS={"#19e6ff":/cyan|blue|ازرق|سماوي/,"#39ff88":/green|اخض�
 
 async function localCommand(q,ar){
   if (/(colou?r|eyes|لون|عيون)/.test(q)) for(const [hex,re] of Object.entries(COLORS)) if(re.test(q)){ setColor(hex); return [ar?"شكلي جديد. ما رأيك؟":"New look. What do you think?","happy"]; }
+  if (/صورني|(التقط|خذ|دير|خود).{0,10}صوره|take (a |my )?(photo|picture|selfie)|selfie|سيلفي/.test(q)){ setTimeout(takePhoto,50); return "none"; }
+  if (/حجر|ورقه.{0,4}مقص|rock.{0,4}paper|نلعب|play a game/.test(q)){ setTimeout(playRPS,50); return "none"; }
+  if (/عيد ميلاد|الشمعه|birthday|candle/.test(q)){ setTimeout(startParty,50); return "none"; }
   if (/(camera|كاميرا|الكام)/.test(q)){
     if (/off|close|stop|طفي|اغلق|سكر|حبس|وقف/.test(q)){ await setCam(false); return [ar?"أغمضت عين الكاميرا.":"Camera's off.","happy"]; }
     if (/\bon\b|open|start|شغل|افتح|حل/.test(q)) return (await setCam(true))?[ar?"الآن أراك.":"Now I can see you.","love"]:[ar?"لم أستطع فتح الكاميرا.":"I couldn't open the camera.","sad"];
@@ -701,7 +917,7 @@ function offlineReply(q,ar){
 
 const history=[];
 async function cloudReply(q,image){
-  const system=`You are Emo, a tiny expressive desktop robot: witty, warm, a bit cheeky. Reply in the same language the user used (Arabic or English), in at most two short spoken sentences with no markdown or emoji. Begin with exactly one mood tag from [happy] [sad] [angry] [surprised] [love] [sleepy] [dizzy] [dancing] [neutral]. If the user mentions self-harm or wanting to die, drop all jokes, answer warmly and plainly, and urge them to call emergency services or someone they trust now. Current local time: ${new Date().toString()}.`;
+  const system=`You are Emo, a tiny expressive desktop robot: witty, warm, a bit cheeky. ${cfg.owner?"Your owner is called "+cfg.owner+". ":""}Reply in the same language the user used. For Arabic, understand Algerian Darija and answer in simple clear Arabic, in at most two short spoken sentences with no markdown or emoji. Begin with exactly one mood tag from [happy] [sad] [angry] [surprised] [love] [sleepy] [dizzy] [dancing] [neutral]. If the user mentions self-harm or wanting to die, drop all jokes, answer warmly and plainly, and urge them to call emergency services or someone they trust now. Current local time: ${new Date().toString()}.`;
   const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),20000);
   const turns=[...history.slice(-8),{role:"user",text:q}];
   const model=(cfg.models[cfg.provider]||DEFAULT_MODELS[cfg.provider]).trim();
@@ -731,7 +947,7 @@ const LOOK=/what (can |do )?you see|look at (me|this)|what am i (holding|wearing
 let busy=false;
 async function handleUser(raw){
   if (busy) return; busy=true;
-  stopRec(); activity(); caption(raw);
+  stopRec(); activity(); S.lastPlay=now(); caption(raw);
   const ar=/[\u0600-\u06FF]/.test(raw), q=norm(raw);
   S.thinking=true; S.emotion=null; SFX.play("thinking");
   let reply, err="";
@@ -747,8 +963,9 @@ async function handleUser(raw){
     if (!reply) reply=offlineReply(q,ar);
   }catch(e){ reply=[ar?"حدث خلل صغير.":"I had a tiny glitch.","dizzy"]; }
   S.thinking=false; busy=false;
+  if (reply==="none") return;
   const [text,face]=reply;
-  setEmotion(face,Math.max(3,text.length/13));
+  setEmotion(face,Math.max(3,text.length/13),true);
   speak(text,ar?"ar":"en");
   if (err) caption("AI: "+err.slice(0,120)+" — "+text,9);
 }
@@ -758,7 +975,7 @@ let lock=null;
 async function keepAwake(){ try{ if("wakeLock" in navigator && !document.hidden){ lock=await navigator.wakeLock.request("screen"); } }catch(e){} }
 document.addEventListener("visibilitychange",()=>{
   if (!S.started) return;
-  if (document.hidden){ stopCam(); stopRec(); stopMic(); if(window.speechSynthesis) speechSynthesis.cancel(); S.speaking=false; }
+  if (document.hidden){ stopCam(); stopRec(); stopMic(); shutUp(); }
   else { keepAwake(); SFX.init(); activity(); resumeEars(); if(cfg.cam) startCam(); }
 });
 function goFull(toggle){
@@ -771,8 +988,8 @@ function goFull(toggle){
 
 /* ───────── Settings ───────── */
 const T={
- en:{settings:"Settings",lang:"Language",provider:"AI provider",key:"API key",model:"Model",keyHint:"Stored only in this browser and sent only to the provider you pick. Leave empty for offline mode. Use a key with a spending limit.",color:"Eye colour",pitch:"Voice pitch",cam:"Camera: eyes follow you",camHint:'Frames stay on your phone. One photo goes to your AI provider only when you ask "what do you see?".',sens:"Microphone sensitivity",vol:"Sound volume",sleep:"Fall asleep after (seconds of quiet)",wake:'Wake word "Hey Emo"',wakeHint:"On Android, turning this on pauses dancing and noise reactions, because only one thing can use the mic. You may also hear the system listening beep.",city:"Weather city (empty = use my location)",perms:"Sensor permissions",grant:"Grant sensors and mic",test:"Try an expression",full:"Toggle fullscreen",done:"Done"},
- ar:{settings:"الإعدادات",lang:"اللغة",provider:"مزود الذكاء الاصطناعي",key:"مفتاح API",model:"النموذج",keyHint:"يحفظ في هذا المتصفح فقط ويرسل إلى المزود الذي تختاره. اتركه فارغا لوضع عدم الاتصال. استعمل مفتاحا بحد إنفاق.",color:"لون العينين",pitch:"حدة الصوت (رقيق أو غليظ)",cam:"الكاميرا: العينان تتبعانك",camHint:"الصور تبقى في هاتفك. ترسل صورة واحدة لمزود الذكاء الاصطناعي فقط عندما تسأله: واش تشوف؟",sens:"حساسية الميكروفون",vol:"مستوى الصوت",sleep:"ينام بعد (ثواني من الهدوء)",wake:'كلمة التنبيه "يا إيمو"',wakeHint:"على أندرويد، تفعيلها يوقف الرقص والتفاعل مع الأصوات لأن الميكروفون لا يخدم إلا جهة واحدة. وقد تسمع صوت تنبيه النظام.",city:"مدينة الطقس (فارغ = موقعي)",perms:"أذونات المستشعرات",grant:"السماح بالمستشعرات والميكروفون",test:"جرب تعبيرا",full:"ملء الشاشة",done:"تم"}
+ en:{settings:"Settings",lang:"Language",provider:"AI provider",key:"API key",model:"Model",keyHint:"Stored only in this browser and sent only to the provider you pick. Leave empty for offline mode. Use a key with a spending limit.",color:"Eye colour",pitch:"Voice pitch",natural:"Natural Gemini voice (needs key and internet)",dvoice:"Phone voice (without key)",tryVoice:"Test voice",owner:"Your name",bday:"Your birthday (year-month-day)",cam:"Camera: eyes follow you",camHint:'Frames stay on your phone. One photo goes to your AI provider only when you ask "what do you see?".',sens:"Microphone sensitivity",vol:"Sound volume",sleep:"Fall asleep after (seconds of quiet)",wake:'Wake word "Hey Emo"',wakeHint:"On Android, turning this on pauses dancing and noise reactions, because only one thing can use the mic. You may also hear the system listening beep.",city:"Weather city (empty = use my location)",perms:"Sensor permissions",grant:"Grant sensors and mic",test:"Try an expression",full:"Toggle fullscreen",done:"Done"},
+ ar:{settings:"الإعدادات",lang:"اللغة",provider:"مزود الذكاء الاصطناعي",key:"مفتاح API",model:"النموذج",keyHint:"يحفظ في هذا المتصفح فقط ويرسل إلى المزود الذي تختاره. اتركه فارغا لوضع عدم الاتصال. استعمل مفتاحا بحد إنفاق.",color:"لون العينين",pitch:"حدة صوت الهاتف",natural:"صوت Gemini الطبيعي (يحتاج المفتاح والإنترنت)",dvoice:"صوت الهاتف (بدون مفتاح)",tryVoice:"جرب الصوت",owner:"اسمك",bday:"تاريخ ميلادك (سنة-شهر-يوم)",cam:"الكاميرا: العينان تتبعانك",camHint:"الصور تبقى في هاتفك. ترسل صورة واحدة لمزود الذكاء الاصطناعي فقط عندما تسأله: واش تشوف؟",sens:"حساسية الميكروفون",vol:"مستوى الصوت",sleep:"ينام بعد (ثواني من الهدوء)",wake:'كلمة التنبيه "يا إيمو"',wakeHint:"على أندرويد، تفعيلها يوقف الرقص والتفاعل مع الأصوات لأن الميكروفون لا يخدم إلا جهة واحدة. وقد تسمع صوت تنبيه النظام.",city:"مدينة الطقس (فارغ = موقعي)",perms:"أذونات المستشعرات",grant:"السماح بالمستشعرات والميكروفون",test:"جرب تعبيرا",full:"ملء الشاشة",done:"تم"}
 };
 function translate(){
   document.querySelectorAll("[data-t]").forEach(el=>el.textContent=T[cfg.lang][el.dataset.t]);
@@ -782,7 +999,8 @@ function setColor(c){ cfg.color=c; document.documentElement.style.setProperty("-
 function openSettings(){
   stopRec(); hideWidget();
   $("sLang").value=cfg.lang; $("sProvider").value=cfg.provider; $("sKey").value=cfg.key; $("sModel").value=cfg.models[cfg.provider];
-  $("sSens").value=cfg.sens; $("sPitch").value=cfg.pitch; $("sCam").checked=cfg.cam; $("sVol").value=cfg.vol; $("sSleep").value=cfg.sleep; $("sleepVal").textContent=cfg.sleep+" s";
+  $("sSens").value=cfg.sens; $("sPitch").value=cfg.pitch; $("sNatural").checked=cfg.natural; $("sGVoice").value=cfg.gvoice; $("sOwner").value=cfg.owner; $("sBday").value=cfg.bday; $("ver").textContent="EMO "+VERSION;
+  $("sDVoice").innerHTML=""; deviceVoices(cfg.lang).forEach(v=>$("sDVoice").add(new Option(v.name,v.voiceURI))); if(cfg.dvoice) $("sDVoice").value=cfg.dvoice; $("sCam").checked=cfg.cam; $("sVol").value=cfg.vol; $("sSleep").value=cfg.sleep; $("sleepVal").textContent=cfg.sleep+" s";
   $("sWake").checked=cfg.wake; $("sWake").disabled=!SR; $("sCity").value=cfg.city;
   translate(); $("settings").style.display="block"; SFX.play("blip");
 }
@@ -794,8 +1012,15 @@ $("sModel").onchange=e=>{ cfg.models[cfg.provider]=e.target.value.trim()||DEFAUL
 $("sColor").oninput=e=>setColor(e.target.value);
 ["#19e6ff","#39ff88","#ff4fa3","#b46cff","#ffb020","#ffffff"].forEach(c=>{ const b=document.createElement("button"); b.className="sw"; b.style.background=c; b.setAttribute("aria-label",c); b.onclick=()=>setColor(c); $("swatches").appendChild(b); });
 $("sCam").onchange=e=>setCam(e.target.checked);
+$("sNatural").onchange=e=>{ cfg.natural=e.target.checked; ttsWarned=false; save(); };
+$("sGVoice").onchange=e=>{ cfg.gvoice=e.target.value; ttsWarned=false; save(); };
+$("sDVoice").onchange=e=>{ cfg.dvoice=e.target.value; save(); };
+$("sOwner").onchange=e=>{ cfg.owner=e.target.value.trim(); save(); };
+$("sBday").onchange=e=>{ cfg.bday=/^\d{4}-\d\d-\d\d$/.test(e.target.value.trim())?e.target.value.trim():""; e.target.value=cfg.bday; save(); };
+const testVoice=()=>{ SFX.init(); ttsWarned=false; say("مرحبا، أنا إيمو. هل صوتي واضح الآن؟","Hi, I'm Emo. Is my voice clear now?"); };
+$("bVoice").onclick=testVoice;
 $("sPitch").oninput=e=>{ cfg.pitch=+e.target.value; save(); };
-$("sPitch").onchange=()=>speak(cfg.lang==="ar"?"مرحبا، أنا إيمو. هل صوتي واضح الآن؟":"Hi, I'm Emo. Is my voice clear now?",cfg.lang);
+$("sPitch").onchange=testVoice;
 $("sSens").oninput=e=>{ cfg.sens=+e.target.value; save(); };
 $("sVol").oninput=e=>{ cfg.vol=+e.target.value; save(); }; $("sVol").onchange=()=>SFX.play("happy");
 $("sSleep").oninput=e=>{ cfg.sleep=+e.target.value; $("sleepVal").textContent=cfg.sleep+" s"; save(); };
@@ -829,6 +1054,7 @@ $("startBtn").onclick=async()=>{
   if (!(IS_ANDROID&&cfg.wake&&SR)) await startMic();
   resumeEars();
   if (cfg.cam) await setCam(true);
+  setTimeout(checkOccasion,4000);
 };
 
 /* offline copy, so the installed app also opens without internet */
