@@ -132,7 +132,8 @@ const cfg = { lang:(navigator.language||"").startsWith("ar")?"ar":"en", provider
 try { const s = JSON.parse(localStorage.getItem("emoCfg")||"{}"); Object.assign(cfg, s); cfg.models = {...DEFAULT_MODELS, ...(s.models||{})}; } catch(e){}
 const save = () => { try { localStorage.setItem("emoCfg", JSON.stringify(cfg)); } catch(e){} };
 if (cfg.v<3){ cfg.v=3; cfg.lang="ar"; cfg.pitch=1; save(); }
-const VERSION="3.0";
+if (cfg.v<4){ cfg.v=4; cfg.wake=true; save(); }   /* hands-free by default */
+const VERSION="3.1";
 
 /* ───────── Robot state ───────── */
 const S = { emotion:null, until:0, next:null, listening:false, thinking:false, speaking:false, dancing:false,
@@ -551,6 +552,22 @@ function stopCam(){
   clearInterval(cam.timer); if (cam.stream) cam.stream.getTracks().forEach(t=>t.stop());
   cam.stream=cam.video=cam.prev=null; cam.until=0;
 }
+/* a wave = the moving spot swinging left-right a few times */
+let wave={x:null,dir:0,turns:[],at:0};
+function detectWave(x,t){
+  if (wave.x!==null){
+    const dx=x-wave.x;
+    if (Math.abs(dx)<.12) return;
+    const dir=Math.sign(dx);
+    if (wave.dir && dir!==wave.dir) wave.turns.push(t);
+    wave.dir=dir;
+  }
+  wave.x=x; wave.turns=wave.turns.filter(v=>t-v<2);
+  if (wave.turns.length>=3 && t-wave.at>8){
+    wave.at=t; wave.turns=[]; activity(); S.lastPlay=t; greeted=t; act("happy",3,"giggle");
+    speak(cfg.lang==="ar"?`أهلا ${cfg.owner}!`:`Hi ${cfg.owner}!`,cfg.lang);
+  }
+}
 function watch(){
   if (!cam.video || cam.video.readyState<2) return;
   const c=cam.cv.getContext("2d",{willReadFrequently:true}); c.drawImage(cam.video,0,0,32,24);
@@ -563,6 +580,7 @@ function watch(){
   if (n<12 || n>460) return;                        /* noise, or the lights changed */
   cam.x=clamp((.5-sx/n/31)*2.6,-1,1); cam.y=clamp((sy/n/23-.5)*2.2,-1,1); cam.until=t+1.5;
   if (S.speaking || S.listening || S.thinking) return;
+  detectWave(cam.x,t);
   const away=t-cam.last; cam.last=t;
   if (n>40){
     if (baseIdle()==="sleeping"){ activity(); setEmotion("surprised",1.5); return; }
