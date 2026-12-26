@@ -565,7 +565,7 @@ function detectWave(x,t){
   wave.x=x; wave.turns=wave.turns.filter(v=>t-v<2);
   if (wave.turns.length>=3 && t-wave.at>8){
     wave.at=t; wave.turns=[]; activity(); S.lastPlay=t; greeted=t; act("happy",3,"giggle");
-    speak(cfg.lang==="ar"?`أهلا ${cfg.owner}!`:`Hi ${cfg.owner}!`,cfg.lang);
+    speak(cfg.lang==="ar"?cfg.owner?`أهلا ${cfg.owner}!`:"أهلا!":cfg.owner?`Hi ${cfg.owner}!`:"Hi!",cfg.lang);
   }
 }
 function watch(){
