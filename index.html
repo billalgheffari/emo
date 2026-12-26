@@ -85,6 +85,9 @@ button,input,select{font:inherit}
   <label><input type="checkbox" id="sWake"> <span data-t="wake">Wake word "Hey Emo"</span></label>
   <div class="hint" data-t="wakeHint"></div>
 
+  <label><input type="checkbox" id="sCam"> <span data-t="cam">Camera</span></label>
+  <div class="hint" data-t="camHint"></div>
+
   <label data-t="city">Weather city (empty = use my location)</label>
   <input type="text" id="sCity" placeholder="Algiers">
 
@@ -114,7 +117,7 @@ const IS_ANDROID = /Android/i.test(navigator.userAgent);
 /* ───────── Config ───────── */
 const DEFAULT_MODELS = { gemini:"gemini-3.5-flash-lite", openai:"gpt-6.1-terra" };
 const cfg = { lang:(navigator.language||"").startsWith("ar")?"ar":"en", provider:"gemini", key:"", models:{...DEFAULT_MODELS},
-  color:"#19e6ff", pitch:1.1, sens:5, vol:7, sleep:70, wake:!IS_ANDROID, city:"" };
+  color:"#19e6ff", pitch:1.1, cam:false, sens:5, vol:7, sleep:70, wake:!IS_ANDROID, city:"" };
 try { const s = JSON.parse(localStorage.getItem("emoCfg")||"{}"); Object.assign(cfg, s); cfg.models = {...DEFAULT_MODELS, ...(s.models||{})}; } catch(e){}
 const save = () => { try { localStorage.setItem("emoCfg", JSON.stringify(cfg)); } catch(e){} };
 
@@ -290,6 +293,7 @@ function frame(){
 
   /* gaze: finger > thinking > idle wander, plus phone tilt */
   if (t<pointer.until){ gaze.tx=pointer.x; gaze.ty=pointer.y; }
+  else if (t<cam.until && face!=="sleeping" && face!=="dizzy"){ gaze.tx=cam.x; gaze.ty=cam.y; }
   else if (face==="thinking"){ gaze.tx=.7; gaze.ty=-.6; }
   else if (face==="listening"||face==="sleeping"){ gaze.tx=0; gaze.ty=0; }
   else if (t>nextSaccade){ gaze.tx=Math.random()<.4?0:rand(-.8,.8); gaze.ty=Math.random()<.5?0:rand(-.5,.5); nextSaccade=t+rand(.8,3); }
@@ -493,6 +497,56 @@ function analyseAudio(t){
   S.dancing=dancing;
 }
 
+/* ───────── Camera: follow movement, snapshot on request ───────── */
+const cam={stream:null,video:null,cv:document.createElement("canvas"),prev:null,timer:0,x:0,y:0,until:0,last:0,pending:false};
+cam.cv.width=32; cam.cv.height=24;
+async function startCam(){
+  if (cam.stream) return true;
+  if (cam.pending || !navigator.mediaDevices) return false;
+  cam.pending=true;
+  try{
+    cam.stream=await navigator.mediaDevices.getUserMedia({video:{facingMode:"user",width:{ideal:640},height:{ideal:480}},audio:false});
+    cam.video=document.createElement("video"); cam.video.muted=true; cam.video.playsInline=true; cam.video.srcObject=cam.stream;
+    await cam.video.play();
+    cam.prev=null; cam.timer=setInterval(watch,130);
+  }catch(e){ stopCam(); }
+  cam.pending=false; return !!cam.stream;
+}
+function stopCam(){
+  clearInterval(cam.timer); if (cam.stream) cam.stream.getTracks().forEach(t=>t.stop());
+  cam.stream=cam.video=cam.prev=null; cam.until=0;
+}
+function watch(){
+  if (!cam.video || cam.video.readyState<2) return;
+  const c=cam.cv.getContext("2d",{willReadFrequently:true}); c.drawImage(cam.video,0,0,32,24);
+  const d=c.getImageData(0,0,32,24).data, lum=new Float32Array(768);
+  for(let i=0;i<768;i++) lum[i]=d[i*4]*.3+d[i*4+1]*.6+d[i*4+2]*.1;
+  const prev=cam.prev; cam.prev=lum; const t=now();
+  if (!prev || (jolts.length && t-jolts[jolts.length-1]<1)) return;   /* the phone itself is moving */
+  let n=0,sx=0,sy=0;
+  for(let i=0;i<768;i++) if(Math.abs(lum[i]-prev[i])>22){ n++; sx+=i%32; sy+=Math.floor(i/32); }
+  if (n<12 || n>460) return;                        /* noise, or the lights changed */
+  cam.x=clamp((.5-sx/n/31)*2.6,-1,1); cam.y=clamp((sy/n/23-.5)*2.2,-1,1); cam.until=t+1.5;
+  if (S.speaking || S.listening || S.thinking) return;
+  const away=t-cam.last; cam.last=t;
+  if (n>40){
+    if (baseIdle()==="sleeping"){ activity(); setEmotion("surprised",1.5); return; }
+    if (away>25 && !S.emotion) setEmotion("happy",2);
+  }
+  if (baseIdle()!=="sleeping") S.lastActivity=t;
+}
+function snapshot(){
+  if (!cam.video || cam.video.readyState<2) return null;
+  const c=document.createElement("canvas"), k=Math.min(1,640/cam.video.videoWidth);
+  c.width=cam.video.videoWidth*k; c.height=cam.video.videoHeight*k; c.getContext("2d").drawImage(cam.video,0,0,c.width,c.height);
+  return c.toDataURL("image/jpeg",.7).split(",")[1];
+}
+async function setCam(on){
+  if (on && !(await startCam())){ cfg.cam=false; save(); $("sCam").checked=false; caption(cfg.lang==="ar"?"اسمح للكاميرا من إعدادات المتصفح":"Allow camera access in your browser",6); return false; }
+  if (!on) stopCam();
+  cfg.cam=on; save(); return true;
+}
+
 /* ───────── Captions, clock, weather ───────── */
 let capTimer=0;
 function caption(text,secs=5){ const c=$("caption"); c.textContent=text; c.style.opacity=1; clearTimeout(capTimer); capTimer=setTimeout(()=>c.style.opacity=0,secs*1000); }
@@ -604,6 +658,10 @@ const COLORS={"#19e6ff":/cyan|blue|ازرق|سماوي/,"#39ff88":/green|اخض�
 
 async function localCommand(q,ar){
   if (/(colou?r|eyes|لون|عيون)/.test(q)) for(const [hex,re] of Object.entries(COLORS)) if(re.test(q)){ setColor(hex); return [ar?"شكلي جديد. ما رأيك؟":"New look. What do you think?","happy"]; }
+  if (/(camera|كاميرا|الكام)/.test(q)){
+    if (/off|close|stop|طفي|اغلق|سكر|حبس|وقف/.test(q)){ await setCam(false); return [ar?"أغمضت عين الكاميرا.":"Camera's off.","happy"]; }
+    if (/\bon\b|open|start|شغل|افتح|حل/.test(q)) return (await setCam(true))?[ar?"الآن أراك.":"Now I can see you.","love"]:[ar?"لم أستطع فتح الكاميرا.":"I couldn't open the camera.","sad"];
+  }
   if (/weather|temperature|طقس|الجو|حراره/.test(q)){ const w=await showWidget(); return w?[ar?`الحرارة ${w.temp} درجة، والجو ${w.desc}.`:`It's ${w.temp} degrees and ${w.desc.toLowerCase()}.`,"happy"]:[ar?"لم أستطع الوصول إلى الطقس.":"I couldn't reach the weather.","sad"]; }
   if (/what time|the time|كم الساعه|الوقت/.test(q)){ showWidget(); const t=new Date().toLocaleTimeString(loc(),{hour:"numeric",minute:"2-digit"}); return [ar?`الساعة الآن ${t}.`:`It's ${t}.`,"happy"]; }
   if (/what.*(date|day)|today'?s date|التاريخ|اي يوم|ما اليوم/.test(q)){ showWidget(); const d=new Date().toLocaleDateString(loc(),{weekday:"long",day:"numeric",month:"long"}); return [ar?`اليوم ${d}.`:`Today is ${d}.`,"happy"]; }
@@ -642,7 +700,7 @@ function offlineReply(q,ar){
 }
 
 const history=[];
-async function cloudReply(q){
+async function cloudReply(q,image){
   const system=`You are Emo, a tiny expressive desktop robot: witty, warm, a bit cheeky. Reply in the same language the user used (Arabic or English), in at most two short spoken sentences with no markdown or emoji. Begin with exactly one mood tag from [happy] [sad] [angry] [surprised] [love] [sleepy] [dizzy] [dancing] [neutral]. If the user mentions self-harm or wanting to die, drop all jokes, answer warmly and plainly, and urge them to call emergency services or someone they trust now. Current local time: ${new Date().toString()}.`;
   const ctl=new AbortController(), timer=setTimeout(()=>ctl.abort(),20000);
   const turns=[...history.slice(-8),{role:"user",text:q}];
@@ -652,11 +710,11 @@ async function cloudReply(q){
     if (cfg.provider==="openai"){
       res=await fetch("https://api.openai.com/v1/chat/completions",{method:"POST",signal:ctl.signal,
         headers:{"Content-Type":"application/json",Authorization:"Bearer "+cfg.key},
-        body:JSON.stringify({model,max_completion_tokens:1500,messages:[{role:"system",content:system},...turns.map(t=>({role:t.role,content:t.text}))]})});
+        body:JSON.stringify({model,max_completion_tokens:1500,messages:[{role:"system",content:system},...turns.map((t,i)=>({role:t.role,content:image&&i===turns.length-1?[{type:"text",text:t.text},{type:"image_url",image_url:{url:"data:image/jpeg;base64,"+image}}]:t.text}))]})});
     } else {
       res=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,{method:"POST",signal:ctl.signal,
         headers:{"Content-Type":"application/json","x-goog-api-key":cfg.key},
-        body:JSON.stringify({system_instruction:{parts:[{text:system}]},contents:turns.map(t=>({role:t.role==="assistant"?"model":"user",parts:[{text:t.text}]})),generationConfig:{maxOutputTokens:1500}})});
+        body:JSON.stringify({system_instruction:{parts:[{text:system}]},contents:turns.map((t,i)=>({role:t.role==="assistant"?"model":"user",parts:image&&i===turns.length-1?[{text:t.text},{inline_data:{mime_type:"image/jpeg",data:image}}]:[{text:t.text}]})),generationConfig:{maxOutputTokens:1500}})});
     }
     const data=await res.json().catch(()=>({}));
     if (!res.ok) throw new Error((data.error&&data.error.message)||("HTTP "+res.status));
@@ -669,6 +727,7 @@ async function cloudReply(q){
   } finally { clearTimeout(timer); }
 }
 
+const LOOK=/what (can |do )?you see|look at (me|this)|what am i (holding|wearing)|(واش|وش|ماذا|شو|ايش).{0,12}(تشوف|تري|شايف)|شوفني|انظر الي|(واش|وش|ماذا).{0,6}في يدي/;
 let busy=false;
 async function handleUser(raw){
   if (busy) return; busy=true;
@@ -678,6 +737,12 @@ async function handleUser(raw){
   let reply, err="";
   try{
     reply=await localCommand(q,ar);
+    if (!reply && LOOK.test(q)){
+      const image=cfg.cam?snapshot():null;
+      if (!image) reply=[ar?"شغل الكاميرا من الإعدادات أولا.":"Turn the camera on in settings first.","thinking"];
+      else if (!cfg.key || !navigator.onLine) reply=[ar?"أرى حركتك، لكني أحتاج مفتاح Gemini والإنترنت لأفهم ما أرى.":"I can see you move, but I need an AI key and internet to understand it.","thinking"];
+      else { try{ reply=await cloudReply(raw,image); }catch(e){ err=e.name==="AbortError"?"Timed out":e.message; reply=[ar?"لم أستطع رؤية الصورة الآن.":"I couldn't process the picture.","sad"]; } }
+    }
     if (!reply && cfg.key && navigator.onLine){ try{ reply=await cloudReply(raw); }catch(e){ err=e.name==="AbortError"?"Timed out":e.message; } }
     if (!reply) reply=offlineReply(q,ar);
   }catch(e){ reply=[ar?"حدث خلل صغير.":"I had a tiny glitch.","dizzy"]; }
@@ -693,8 +758,8 @@ let lock=null;
 async function keepAwake(){ try{ if("wakeLock" in navigator && !document.hidden){ lock=await navigator.wakeLock.request("screen"); } }catch(e){} }
 document.addEventListener("visibilitychange",()=>{
   if (!S.started) return;
-  if (document.hidden){ stopRec(); stopMic(); if(window.speechSynthesis) speechSynthesis.cancel(); S.speaking=false; }
-  else { keepAwake(); SFX.init(); activity(); resumeEars(); }
+  if (document.hidden){ stopCam(); stopRec(); stopMic(); if(window.speechSynthesis) speechSynthesis.cancel(); S.speaking=false; }
+  else { keepAwake(); SFX.init(); activity(); resumeEars(); if(cfg.cam) startCam(); }
 });
 function goFull(toggle){
   const d=document, el=d.documentElement, on=d.fullscreenElement||d.webkitFullscreenElement;
@@ -706,8 +771,8 @@ function goFull(toggle){
 
 /* ───────── Settings ───────── */
 const T={
- en:{settings:"Settings",lang:"Language",provider:"AI provider",key:"API key",model:"Model",keyHint:"Stored only in this browser and sent only to the provider you pick. Leave empty for offline mode. Use a key with a spending limit.",color:"Eye colour",pitch:"Voice pitch",sens:"Microphone sensitivity",vol:"Sound volume",sleep:"Fall asleep after (seconds of quiet)",wake:'Wake word "Hey Emo"',wakeHint:"On Android, turning this on pauses dancing and noise reactions, because only one thing can use the mic. You may also hear the system listening beep.",city:"Weather city (empty = use my location)",perms:"Sensor permissions",grant:"Grant sensors and mic",test:"Try an expression",full:"Toggle fullscreen",done:"Done"},
- ar:{settings:"الإعدادات",lang:"اللغة",provider:"مزود الذكاء الاصطناعي",key:"مفتاح API",model:"النموذج",keyHint:"يحفظ في هذا المتصفح فقط ويرسل إلى المزود الذي تختاره. اتركه فارغا لوضع عدم الاتصال. استعمل مفتاحا بحد إنفاق.",color:"لون العينين",pitch:"حدة الصوت (رقيق أو غليظ)",sens:"حساسية الميكروفون",vol:"مستوى الصوت",sleep:"ينام بعد (ثواني من الهدوء)",wake:'كلمة التنبيه "يا إيمو"',wakeHint:"على أندرويد، تفعيلها يوقف الرقص والتفاعل مع الأصوات لأن الميكروفون لا يخدم إلا جهة واحدة. وقد تسمع صوت تنبيه النظام.",city:"مدينة الطقس (فارغ = موقعي)",perms:"أذونات المستشعرات",grant:"السماح بالمستشعرات والميكروفون",test:"جرب تعبيرا",full:"ملء الشاشة",done:"تم"}
+ en:{settings:"Settings",lang:"Language",provider:"AI provider",key:"API key",model:"Model",keyHint:"Stored only in this browser and sent only to the provider you pick. Leave empty for offline mode. Use a key with a spending limit.",color:"Eye colour",pitch:"Voice pitch",cam:"Camera: eyes follow you",camHint:'Frames stay on your phone. One photo goes to your AI provider only when you ask "what do you see?".',sens:"Microphone sensitivity",vol:"Sound volume",sleep:"Fall asleep after (seconds of quiet)",wake:'Wake word "Hey Emo"',wakeHint:"On Android, turning this on pauses dancing and noise reactions, because only one thing can use the mic. You may also hear the system listening beep.",city:"Weather city (empty = use my location)",perms:"Sensor permissions",grant:"Grant sensors and mic",test:"Try an expression",full:"Toggle fullscreen",done:"Done"},
+ ar:{settings:"الإعدادات",lang:"اللغة",provider:"مزود الذكاء الاصطناعي",key:"مفتاح API",model:"النموذج",keyHint:"يحفظ في هذا المتصفح فقط ويرسل إلى المزود الذي تختاره. اتركه فارغا لوضع عدم الاتصال. استعمل مفتاحا بحد إنفاق.",color:"لون العينين",pitch:"حدة الصوت (رقيق أو غليظ)",cam:"الكاميرا: العينان تتبعانك",camHint:"الصور تبقى في هاتفك. ترسل صورة واحدة لمزود الذكاء الاصطناعي فقط عندما تسأله: واش تشوف؟",sens:"حساسية الميكروفون",vol:"مستوى الصوت",sleep:"ينام بعد (ثواني من الهدوء)",wake:'كلمة التنبيه "يا إيمو"',wakeHint:"على أندرويد، تفعيلها يوقف الرقص والتفاعل مع الأصوات لأن الميكروفون لا يخدم إلا جهة واحدة. وقد تسمع صوت تنبيه النظام.",city:"مدينة الطقس (فارغ = موقعي)",perms:"أذونات المستشعرات",grant:"السماح بالمستشعرات والميكروفون",test:"جرب تعبيرا",full:"ملء الشاشة",done:"تم"}
 };
 function translate(){
   document.querySelectorAll("[data-t]").forEach(el=>el.textContent=T[cfg.lang][el.dataset.t]);
@@ -717,7 +782,7 @@ function setColor(c){ cfg.color=c; document.documentElement.style.setProperty("-
 function openSettings(){
   stopRec(); hideWidget();
   $("sLang").value=cfg.lang; $("sProvider").value=cfg.provider; $("sKey").value=cfg.key; $("sModel").value=cfg.models[cfg.provider];
-  $("sSens").value=cfg.sens; $("sPitch").value=cfg.pitch; $("sVol").value=cfg.vol; $("sSleep").value=cfg.sleep; $("sleepVal").textContent=cfg.sleep+" s";
+  $("sSens").value=cfg.sens; $("sPitch").value=cfg.pitch; $("sCam").checked=cfg.cam; $("sVol").value=cfg.vol; $("sSleep").value=cfg.sleep; $("sleepVal").textContent=cfg.sleep+" s";
   $("sWake").checked=cfg.wake; $("sWake").disabled=!SR; $("sCity").value=cfg.city;
   translate(); $("settings").style.display="block"; SFX.play("blip");
 }
@@ -728,6 +793,7 @@ $("sKey").oninput=e=>{ cfg.key=e.target.value.trim(); if(/^sk-/.test(cfg.key)) c
 $("sModel").onchange=e=>{ cfg.models[cfg.provider]=e.target.value.trim()||DEFAULT_MODELS[cfg.provider]; e.target.value=cfg.models[cfg.provider]; save(); };
 $("sColor").oninput=e=>setColor(e.target.value);
 ["#19e6ff","#39ff88","#ff4fa3","#b46cff","#ffb020","#ffffff"].forEach(c=>{ const b=document.createElement("button"); b.className="sw"; b.style.background=c; b.setAttribute("aria-label",c); b.onclick=()=>setColor(c); $("swatches").appendChild(b); });
+$("sCam").onchange=e=>setCam(e.target.checked);
 $("sPitch").oninput=e=>{ cfg.pitch=+e.target.value; save(); };
 $("sPitch").onchange=()=>speak(cfg.lang==="ar"?"مرحبا، أنا إيمو. هل صوتي واضح الآن؟":"Hi, I'm Emo. Is my voice clear now?",cfg.lang);
 $("sSens").oninput=e=>{ cfg.sens=+e.target.value; save(); };
@@ -762,6 +828,7 @@ $("startBtn").onclick=async()=>{
   await motion;
   if (!(IS_ANDROID&&cfg.wake&&SR)) await startMic();
   resumeEars();
+  if (cfg.cam) await setCam(true);
 };
 
 /* offline copy, so the installed app also opens without internet */
